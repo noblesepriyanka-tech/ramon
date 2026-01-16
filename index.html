@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mega Filter Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .active-btn { background-color: #2563eb !important; color: white !important; }
+        .active-len { border-color: #2563eb !important; background-color: #eff6ff !important; color: #1e40af !important; }
+    </style>
+</head>
+<body class="bg-slate-100 p-4 md:p-8 text-slate-800">
+
+    <div id="loginPanel" class="fixed inset-0 bg-slate-900 flex items-center justify-center z-50">
+        <div class="bg-white p-8 rounded-3xl shadow-2xl w-full max-w-sm text-center">
+            <h2 class="text-2xl font-black mb-6">ADMIN LOGIN</h2>
+            <input type="password" id="passInput" class="w-full p-4 border rounded-2xl mb-4 text-center outline-none focus:ring-2 focus:ring-blue-500" placeholder="Password">
+            <button onclick="login()" class="w-full bg-blue-600 text-white py-4 rounded-2xl font-bold hover:bg-blue-700 transition">MASUK</button>
+            <p id="err" class="text-red-500 text-xs mt-3 hidden italic">Akses Ditolak!</p>
+        </div>
+    </div>
+
+    <div id="app" class="hidden max-w-4xl mx-auto space-y-4">
+        <div class="bg-white p-6 rounded-3xl shadow-xl border">
+            <div class="flex justify-between items-center mb-6">
+                <h1 class="text-xl font-black text-blue-600 tracking-tighter uppercase">Mega Filter Numbers</h1>
+                <button onclick="logout()" class="text-xs font-bold text-slate-400 hover:text-red-500 transition">LOGOUT</button>
+            </div>
+
+            <div id="dz" class="border-2 border-dashed border-blue-200 rounded-2xl p-10 bg-blue-50 text-center cursor-pointer hover:bg-blue-100 transition mb-4">
+                <input type="file" id="fi" class="hidden">
+                <p class="text-blue-600 font-bold">📂 KLIK ATAU DROP FILE JUTAAN DATA</p>
+            </div>
+
+            <textarea id="ta" rows="4" class="w-full p-4 border rounded-2xl bg-white font-mono text-sm outline-none focus:ring-2 focus:ring-blue-100" placeholder="Hasil filter akan muncul otomatis..."></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-white p-6 rounded-3xl shadow-xl border flex flex-col justify-between">
+                <button onclick="clean()" class="w-full p-4 bg-slate-900 text-white rounded-2xl font-black text-xs mb-4 shadow-lg active:scale-95 transition">🗑️ BERSIHKAN & SISAKAN VALID</button>
+                <div class="flex gap-2">
+                    <button onclick="opt('duplicate', this)" class="flex-1 p-3 border rounded-xl text-[10px] font-bold bg-white">📑 NO DUPLIKAT</button>
+                    <button onclick="opt('sort', this)" class="flex-1 p-3 border rounded-xl text-[10px] font-bold bg-white">⬇️ URUTKAN</button>
+                </div>
+            </div>
+            <div class="bg-white p-6 rounded-3xl shadow-xl border">
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Pilih Panjang Digit:</p>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="slen(10, this)" class="l-btn border p-3 rounded-xl text-xs font-bold transition">10 Digit</button>
+                    <button onclick="slen(11, this)" class="l-btn border p-3 rounded-xl text-xs font-bold transition">11 Digit</button>
+                    <button onclick="slen(12, this)" class="l-btn border p-3 rounded-xl text-xs font-bold transition active-len">12 Digit</button>
+                    <button onclick="slen(13, this)" class="l-btn border p-3 rounded-xl text-xs font-bold transition">13 Digit</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-slate-50 p-6 rounded-3xl border min-h-[200px]">
+            <div id="ld" class="hidden text-center py-10">
+                <div class="animate-spin rounded-full h-10 w-10 border-4 border-blue-600 border-t-transparent mx-auto"></div>
+                <p class="text-[10px] font-bold mt-4 animate-pulse">MEMPROSES JUTAAN DATA...</p>
+            </div>
+            <div id="rs" class="grid gap-3"></div>
+        </div>
+    </div>
+
+    <script>
+        const ta = document.getElementById('ta'), fi = document.getElementById('fi'), dz = document.getElementById('dz');
+        let options = { removeDuplicates: false, sort: false }, clen = 12, cache = "", groups = {};
+
+        if(sessionStorage.getItem('p')) { 
+            document.getElementById('loginPanel').style.display='none'; 
+            document.getElementById('app').classList.remove('hidden'); 
+        }
+
+        async function login() {
+            const p = document.getElementById('passInput').value;
+            const r = await fetch('/api/login-verify', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({password: p})
+            });
+            if(r.ok) { sessionStorage.setItem('p', p); location.reload(); }
+            else { document.getElementById('err').classList.remove('hidden'); }
+        }
+
+        function logout() { sessionStorage.clear(); location.reload(); }
+
+        dz.onclick = () => fi.click();
+        fi.onchange = (e) => {
+            const f = e.target.files[0];
+            const r = new FileReader();
+            r.onload = (ev) => {
+                cache = ev.target.result;
+                if(cache.length > 2000000) { ta.value = "[FILE BESAR DIPROSES]"; ta.readOnly = true; }
+                else { ta.value = cache; ta.readOnly = false; }
+                run();
+            };
+            r.readAsText(f);
+        };
+
+        async function run() {
+            const data = ta.readOnly ? cache : ta.value;
+            if(!data.trim()) return;
+            document.getElementById('ld').classList.remove('hidden');
+            try {
+                const r = await fetch('/api/filter-numbers', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({password: sessionStorage.getItem('p'), rawInput: data, targetLength: clen, options})
+                });
+                const res = await r.json();
+                groups = res.grouped;
+                render();
+            } finally { document.getElementById('ld').classList.add('hidden'); }
+        }
+
+        async function clean() {
+            const data = ta.readOnly ? cache : ta.value;
+            const r = await fetch('/api/filter-numbers', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({password: sessionStorage.getItem('p'), rawInput: data, targetLength: clen, options})
+            });
+            const res = await r.json();
+            cache = res.validOnly;
+            ta.value = cache.length > 2000000 ? "[DATA BERSIH DISIMPAN DI MEMORI]" : cache;
+            groups = res.grouped;
+            render();
+        }
+
+        function render() {
+            const div = document.getElementById('rs'); div.innerHTML = '';
+            for (const [p, l] of Object.entries(groups)) {
+                if(l.length > 0) {
+                    const c = document.createElement('div');
+                    c.className = "flex items-center justify-between p-4 bg-white border rounded-2xl shadow-sm";
+                    c.innerHTML = `<div><p class="font-bold text-sm">${p}</p><p class="text-blue-600 font-bold text-[10px]">${l.length.toLocaleString()} NO</p></div>
+                    <div class="flex gap-4"><button onclick="cp('${p}')" class="text-[10px] font-black hover:text-blue-600">COPY</button>
+                    <button onclick="dl('${p}')" class="text-[10px] font-black text-blue-600">SAVE</button></div>`;
+                    div.appendChild(c);
+                }
+            }
+        }
+
+        function slen(n, el) { clen = n; document.querySelectorAll('.l-btn').forEach(b => b.classList.remove('active-len')); el.classList.add('active-len'); run(); }
+        function opt(t, el) { options[t] = !options[t]; el.classList.toggle('active-btn'); run(); }
+        function cp(p) { navigator.clipboard.writeText(groups[p].join('\n')); alert(p + " Copied!"); }
+        function dl(p) {
+            const b = new Blob([groups[p].join('\n')], {type:'text/plain'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = p + ".txt"; a.click();
+        }
+    </script>
+</body>
+</html>
